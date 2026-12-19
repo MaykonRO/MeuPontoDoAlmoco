@@ -792,15 +792,44 @@
     var level = null;
     var notifChain = Promise.resolve();
 
+    /* Este app é HTML puro, sem bundler: o JS dos plugins do Capacitor nunca é
+       carregado, então Capacitor.Plugins.X fica vazio. Em vez disso, chamamos os
+       plugins nativos pelo nome, direto pela ponte (Capacitor.nativePromise). */
+    var pluginCache = null;
     function nativePlugins() {
       var c = window.Capacitor;
-      return c &&
-        c.isNativePlatform &&
-        c.isNativePlatform() &&
-        c.Plugins &&
-        c.Plugins.LocalNotifications
-        ? c.Plugins
-        : null;
+      if (
+        !(
+          c &&
+          c.isNativePlatform &&
+          c.isNativePlatform() &&
+          typeof c.nativePromise === "function"
+        )
+      )
+        return null;
+      if (!pluginCache) {
+        pluginCache = {};
+        [
+          "LocalNotifications",
+          "Device",
+          "App",
+          "Browser",
+          "LiveUpdate",
+        ].forEach(function (name) {
+          pluginCache[name] = new Proxy(
+            {},
+            {
+              get: function (_, method) {
+                if (typeof method !== "string" || method === "then") return undefined;
+                return function (opts) {
+                  return c.nativePromise(name, method, opts || {});
+                };
+              },
+            }
+          );
+        });
+      }
+      return pluginCache;
     }
     function readFlag(k) {
       try {
@@ -1189,7 +1218,7 @@
       $("updateModal").hidden = true;
     }
     function openApk() {
-      var P = window.Capacitor && window.Capacitor.Plugins;
+      var P = nativePlugins();
       if (P && P.Browser) {
         P.Browser.open({ url: APK_URL }).catch(function () {
           window.location.href = APK_URL;
@@ -1225,16 +1254,15 @@
     }
     /* Conta a abertura; na 5ª, checa e zera. Sem rede, tenta de novo na próxima. */
     function countOpen() {
-      var c = window.Capacitor;
-      if (!(c && c.isNativePlatform && c.isNativePlatform() && c.Plugins && c.Plugins.App))
-        return;
+      var P = nativePlugins();
+      if (!P) return;
       var n = readOpens() + 1;
       if (n < CHECK_EVERY) {
         writeOpens(n);
         return;
       }
       writeOpens(CHECK_EVERY);
-      checkUpdate(c.Plugins).then(function (done) {
+      checkUpdate(P).then(function (done) {
         if (done) writeOpens(0);
       });
     }
