@@ -6,8 +6,8 @@ set -euo pipefail
 PKG_DIR="android/app/src/main/java/br/com/maykon/voltadoalmoco"
 MANIFEST="android/app/src/main/AndroidManifest.xml"
 
-cp native/LiveUpdatePlugin.java "$PKG_DIR/LiveUpdatePlugin.java"
-cp native/MainActivity.java "$PKG_DIR/MainActivity.java"
+# Todas as classes Java nativas (plugins, alarme, serviço, receivers).
+cp native/*.java "$PKG_DIR/"
 
 add_permission() {
   grep -q "$1" "$MANIFEST" || sed -i "s#</manifest>#    <uses-permission android:name=\"$1\" />\n</manifest>#" "$MANIFEST"
@@ -18,6 +18,25 @@ add_permission android.permission.POST_PROMOTED_NOTIFICATIONS
 add_permission android.permission.USE_EXACT_ALARM
 # Vibração no fim do almoço.
 add_permission android.permission.VIBRATE
+# Alarme que toca e vibra até parar (serviço em primeiro plano, tela de bloqueio).
+add_permission android.permission.WAKE_LOCK
+add_permission android.permission.FOREGROUND_SERVICE
+add_permission android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK
+add_permission android.permission.USE_FULL_SCREEN_INTENT
+add_permission android.permission.SCHEDULE_EXACT_ALARM
+
+# Declara a tela, o serviço e os receivers do alarme dentro de <application>.
+if ! grep -q "AlarmService" "$MANIFEST"; then
+  python3 - "$MANIFEST" native/manifest-application.xml <<'PY'
+import sys
+m, snippet = sys.argv[1], sys.argv[2]
+s = open(m, encoding="utf-8").read()
+add = open(snippet, encoding="utf-8").read()
+assert "</application>" in s
+s = s.replace("</application>", add + "    </application>", 1)
+open(m, "w", encoding="utf-8").write(s)
+PY
+fi
 
 # Versão automática: o código de versão sobe a cada build (número da execução no GitHub),
 # para o Android aceitar o APK novo como atualização.

@@ -1,0 +1,23 @@
+        <activity
+            android:name="br.com.maykon.voltadoalmoco.AlarmActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+        <service
+            android:name="br.com.maykon.voltadoalmoco.AlarmService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+        <receiver
+            android:name="br.com.maykon.voltadoalmoco.AlarmReceiver"
+            android:exported="false" />
+        <receiver
+            android:name="br.com.maykon.voltadoalmoco.BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
