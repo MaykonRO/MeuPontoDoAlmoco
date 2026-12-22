@@ -698,7 +698,7 @@
     <p class="modal-hint" id="alarmHint"></p>
     <div class="modal-label">Fim do almoço</div>
     <label class="switch-row" for="vibrateEnd">
-      <span>Vibrar quando o almoço acabar</span>
+      <span>Alarme e vibração quando o almoço acabar</span>
       <input type="checkbox" id="vibrateEnd" checked />
     </label>
     <p class="modal-error" id="modalError" aria-live="polite"></p>
@@ -815,6 +815,7 @@
           "App",
           "Browser",
           "LiveUpdate",
+          "Alarm",
         ].forEach(function (name) {
           pluginCache[name] = new Proxy(
             {},
@@ -935,6 +936,7 @@
     function runSync(P) {
       return currentLevel(P).then(function (lvl) {
         if (exitAt == null) {
+          P.Alarm.stop().catch(function () {});
           var gone =
             lvl === "live"
               ? P.LiveUpdate.cancel({ id: NOTIF_ID })
@@ -969,12 +971,29 @@
           writeFlag(ALARM_CHANNEL_KEY, "1");
         });
     }
+    /* Alarme nativo (toca e vibra até parar, mesmo no silencioso).
+       Se falhar, cai na notificação comum. */
+    function nativeAlarm(P, kind, at, text, fallback) {
+      return P.Alarm.schedule({ kind: kind, at: at, text: text }).then(
+        function () {
+          return P.LocalNotifications.cancel({
+            notifications: [{ id: kind === "end" ? END_ID : ALARM_ID }],
+          }).catch(function () {});
+        },
+        fallback
+      );
+    }
+    function nativeCancel(P, kind) {
+      return P.Alarm.cancel({ kind: kind }).catch(function () {});
+    }
     function runAlarm(P) {
       var ln = P.LocalNotifications;
       var cancel = function () {
-        return ln
-          .cancel({ notifications: [{ id: ALARM_ID }] })
-          .catch(function () {});
+        return nativeCancel(P, "pre").then(function () {
+          return ln
+            .cancel({ notifications: [{ id: ALARM_ID }] })
+            .catch(function () {});
+        });
       };
       if (exitAt == null || !alarmActive() || alarmAt() <= Date.now()) {
         return cancel();
@@ -987,14 +1006,16 @@
           body: alarmMessage(alarmMin),
           schedule: { at: new Date(alarmAt()), allowWhileIdle: true },
         };
-        return ensureAlarmChannel(ln)
-          .then(function () {
-            item.channelId = "volta-alarme";
-          })
-          .catch(function () {})
-          .then(function () {
-            return ln.schedule({ notifications: [item] });
-          });
+        return nativeAlarm(P, "pre", alarmAt(), alarmMessage(alarmMin), function () {
+          return ensureAlarmChannel(ln)
+            .then(function () {
+              item.channelId = "volta-alarme";
+            })
+            .catch(function () {})
+            .then(function () {
+              return ln.schedule({ notifications: [item] });
+            });
+        });
       });
     }
     function ensureEndChannel(ln) {
@@ -1015,9 +1036,11 @@
     function runEnd(P) {
       var ln = P.LocalNotifications;
       var cancel = function () {
-        return ln
-          .cancel({ notifications: [{ id: END_ID }] })
-          .catch(function () {});
+        return nativeCancel(P, "end").then(function () {
+          return ln
+            .cancel({ notifications: [{ id: END_ID }] })
+            .catch(function () {});
+        });
       };
       var endAt = exitAt == null ? 0 : exitAt + lunchMs();
       if (exitAt == null || !vibrateEnd || endAt <= Date.now()) return cancel();
@@ -1028,14 +1051,16 @@
           id: END_ID,
           schedule: { at: new Date(endAt), allowWhileIdle: true },
         };
-        return ensureEndChannel(ln)
-          .then(function () {
-            item.channelId = "volta-fim";
-          })
-          .catch(function () {})
-          .then(function () {
-            return ln.schedule({ notifications: [item] });
-          });
+        return nativeAlarm(P, "end", endAt, "", function () {
+          return ensureEndChannel(ln)
+            .then(function () {
+              item.channelId = "volta-fim";
+            })
+            .catch(function () {})
+            .then(function () {
+              return ln.schedule({ notifications: [item] });
+            });
+        });
       });
     }
     function syncNotification() {
